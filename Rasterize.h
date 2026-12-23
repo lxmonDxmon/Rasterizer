@@ -44,7 +44,7 @@ void rasterizeTriangle
 	// one of these is on the left, the other is on the right
 	// at y = y1, the p0-p1 line will be replaced with the p1-p2 line
 	std::invoke_result_t<decltype(makeLine), P*, P*, int> sides[2];
-	sides[!shortSide] = makeLine((p0, p2, y2 - y0)); // line for the long side
+	sides[!shortSide] = makeLine(p0, p2, y2 - y0); // line for the long side
 
 	// main rasterizing loop
 	for (auto y = y0, endY = y0; ; y++) {

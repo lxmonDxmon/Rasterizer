@@ -43,9 +43,9 @@ void drawPolygon(std::array<int, 2> p0, std::array<int, 2> p1, std::array<int, 2
 int main() {
 	const int WIDTH{ 424 }, HEIGHT{ 240 };
 	// create screen
-	SDL_Window* window = SDL_CreateWindow("Rasterizer", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, WIDTH * 4, HEIGHT * 4, SDL_WINDOW_RESIZABLE);
-	SDL_Renderer* renderer = SDL_CreateRenderer(window, -1, 0);
-	SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, WIDTH, HEIGHT);
+	SDL_Window* window = SDL_CreateWindow("Rasterizer", WIDTH * 4, HEIGHT * 4, SDL_WINDOW_RESIZABLE);
+	SDL_Renderer* renderer = SDL_CreateRenderer(window, nullptr);
+	SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, WIDTH, HEIGHT);
 
 	// create triangle field across the whole screen
 	std::vector<std::array<std::array<int, 2>, 3>> triangles(CreateTriangleMesh(WIDTH, HEIGHT, 100));
@@ -54,7 +54,7 @@ int main() {
 		// process events
 		for (SDL_Event ev; SDL_PollEvent(&ev); ) {
 			switch (ev.type) {
-			case SDL_QUIT:
+			case SDL_EVENT_QUIT:
 				interrupted = true;
 				break;
 			}
@@ -62,15 +62,25 @@ int main() {
 
 		// render
 		Uint32 pixels[WIDTH * HEIGHT]{};
-		unsigned int color = 0xFFAA55;
+		unsigned int color = 0xFFAA55, blank = 0xFFFFFF, duplicate = 0xFFAA55;
+
+		for (auto& p : pixels) {
+			p = blank;
+		}
+
 		for (auto& t : triangles) {
+			color = ((color << 1) | (color >> (32 - 1)));
+
 			drawPolygon(t[0], t[1], t[2], [&](int x, int y) {
-				pixels[y * WIDTH + x] = (color&0xFFFFFF);
+				if (pixels[y * WIDTH + x] != blank)
+					pixels[y * WIDTH + x] = duplicate;
+				else
+					pixels[y * WIDTH + x] = (color&0xFFFFFF);
 				});
 		}
 
 		SDL_UpdateTexture(texture, nullptr, pixels, 4 * WIDTH);
-		SDL_RenderCopy(renderer, texture, nullptr, nullptr);
+		SDL_RenderTexture(renderer, texture, nullptr, nullptr);
 		SDL_RenderPresent(renderer);
 
 		SDL_Delay(1000 / 60);
