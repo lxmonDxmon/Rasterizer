@@ -1,4 +1,5 @@
 #include "Rasterize.h"
+#include "Slope.h"
 
 #include <map>
 #include <array>
@@ -8,7 +9,7 @@
 #include <cstdint>
 
 void drawPolygon(std::array<int, 2> p0, std::array<int, 2> p1, std::array<int, 2> p2, auto&& plot) {
-	using SlopeData = std::pair<float, float>;
+	using SlopeData = Slope;
 
 	rasterizeTriangle(
 		// the three points of the triangle
@@ -18,22 +19,21 @@ void drawPolygon(std::array<int, 2> p0, std::array<int, 2> p1, std::array<int, 2
 		// makeLine
 		[&](const auto* from, const auto* to, int numSteps) {
 			// get x coordinates for start and end
-			int begin{ (*from)[0] }, end{ (*to)[0] };
+			int begin = (*from)[0], end = (*to)[0];
 			// number of steps = number of scanlines
-			float invStep = 1.0f / numSteps;
-			return SlopeData{ begin, (end - begin) * invStep };
+			return SlopeData{ (*from)[0], (*to)[0], numSteps };
 		},
 		// drawScanline
 		[&](int y, SlopeData& left, SlopeData& right) {
-			int x = left.first , endX = right.first;
+			int x = left.get(), endX = right.get();
 			// draw each pixel
 			for(; x < endX; x++) {
 				plot(x, y);
 			}
 
 			// after the line is drawn, update both x coordinates
-			left.first += left.second;
-			right.first += right.second;
+			left.advance();
+			right.advance();
 		});
 }
 

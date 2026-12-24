@@ -151,9 +151,11 @@
   <ItemGroup>
     <ClInclude Include="Mesh.h" />
     <ClInclude Include="Rasterize.h" />
+    <ClInclude Include="Slope.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Renderer.cpp" />
+    <ClCompile Include="Slope.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
