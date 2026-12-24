@@ -3,5 +3,5 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Project Path="Rasterizer.vcxproj" />
+  <Project Path="Rasterizer.vcxproj" Id="1be79d0b-bb7d-42fc-95dc-c50cb0e2867d" />
 </Solution>
