@@ -71,8 +71,29 @@ int main() {
 	SDL_Renderer* renderer = SDL_CreateRenderer(window, nullptr);
 	SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, WIDTH, HEIGHT);
 
-	// create triangle field across the whole screen
-	std::vector<std::array<std::array<int, 2>, 3>> triangles(CreateTriangleMesh(WIDTH, HEIGHT, 20));
+	const int txW{ 256 }, txH{ 256 };
+	unsigned bitmap[txW * txH];
+
+	for (int y = 0; y < txW; y++) {
+		for (int x = 0; x < txH; x++) {
+			int l{ std::min(0x1FF >> std::min({ x, y, txW - 1 - x, txH - 1 - y, 31 }), 255) };
+			int d{ std::clamp<int>(255 - 50 * std::pow(std::hypot(x / float(txW / 2) - 1.0f, y / float(txH / 2) - 1.0f) * 4, 2.0f), 0, 50) };
+			int r = (~x & ~y) & 255, g = (x & ~y) & 255, b = (~x & y) & 255;
+			bitmap[y * txW + x] = std::min(std::max(r - d, l), 255) * 65536 + std::min(std::max(g - d, l), 255) * 256 + std::min(std::max(b - d, l), 255);
+		}
+	}
+
+	// create rectangle made of two triangles
+	std::vector<std::array<std::array<float, 4>, 3>> triangles{
+		{ std::array{ 120.0f, 40.0f, 0.0f, 0.0f },{ 300, 40, 0, txH },{ 300, 200, txW, txH } },
+		{ std::array{ 120.0f, 40.0f, 0.0f, 0.0f },{ 300, 200, txW, txH },{ 120, 200, txW, 0 } }
+	};
+
+	int rotating = 0, resizing = 0, mouseX = 0, mouseY = 0; bool drag = false;
+	auto cursor_hand = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_MOVE);
+	auto cursor_normal = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_DEFAULT);
+	auto cursor_move = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_MOVE);
+	SDL_SetCursor(cursor_normal);
 
 	for (bool interrupted = false; !interrupted; ) {
 		// process events
@@ -81,6 +102,66 @@ int main() {
 			case SDL_EVENT_QUIT:
 				interrupted = true;
 				break;
+			case SDL_EVENT_MOUSE_MOTION:
+				mouseX = ev.motion.x;
+				mouseY = ev.motion.y;
+				break;
+			case SDL_EVENT_MOUSE_BUTTON_DOWN: if (ev.button.button == 1) drag = true; break;
+			case SDL_EVENT_MOUSE_BUTTON_UP:   if (ev.button.button == 1) drag = false; break;
+			case SDL_EVENT_KEY_DOWN:
+			case SDL_EVENT_KEY_UP:
+				if (ev.key.key == SDLK_ESCAPE) interrupted = true;
+				int rotate = (ev.key.key == SDLK_A) ? 1 : (ev.key.key == SDLK_D) ? 2 : 0;
+				int resize = (ev.key.key == SDLK_Q) ? 1 : (ev.key.key == SDLK_E) ? 2 : 0;
+				resize |= (ev.key.key == SDLK_Z) ? 4 : (ev.key.key == SDLK_C) ? 8 : 0;
+				if (ev.type == SDL_EVENT_KEY_DOWN) rotating |= rotate; else rotating &= ~rotate;
+				if (ev.type == SDL_EVENT_KEY_DOWN) resizing |= resize; else resizing &= ~resize;
+			}
+			if (rotating)
+			{
+				float angle = ((rotating & 2) - 2 * (rotating & 1)) * 0.01;
+				float s = std::sin(angle), c = std::cos(angle);
+				for (auto& t : triangles)
+					for (auto& p : t)
+					{
+						float x = (p[0] - WIDTH / 2) * c - (p[1] - HEIGHT / 2) * s;
+						float y = (p[0] - WIDTH / 2) * s + (p[1] - HEIGHT / 2) * c;
+						p[0] = x + WIDTH / 2;
+						p[1] = y + HEIGHT / 2;
+					}
+			}
+			if (resizing)
+			{
+				float yfactor = std::pow(1.04f, ((resizing & 2) - 2 * (resizing & 1)) / 2.f);
+				float xfactor = std::pow(1.04f, ((resizing & 8) - 2 * (resizing & 4)) / 8.f);
+				for (auto& t : triangles)
+					for (auto& p : t)
+					{
+						p[0] = (p[0] - WIDTH / 2) * xfactor + WIDTH / 2;
+						p[1] = (p[1] - HEIGHT / 2) * yfactor + HEIGHT / 2;
+					}
+			}
+			// Works perfectly as long as it stays as a parallelogram!
+
+			// Check what's under mouse cursor
+			if (1)
+			{
+				int width, height;
+				SDL_GetWindowSize(window, &width, &height);
+				int mx = mouseX * WIDTH / width, my = mouseY * HEIGHT / height;
+
+				bool draggable = false;
+				for (auto& t : triangles)
+					for (auto& p : t)
+					{
+						auto& x = p[0], & y = p[1];
+						if ((x - mx) * (x - mx) + (y - my) * (y - my) < 26 * 26)
+						{
+							draggable = true;
+							if (drag) { x = mx; y = my; }
+						}
+					}
+				SDL_SetCursor(draggable ? (drag ? cursor_move : cursor_hand) : cursor_normal);
 			}
 		}
 
@@ -89,17 +170,9 @@ int main() {
 		int color = 0xFFAA55, b = 19;
 
 		for (auto& t : triangles) {
-			color = ((color << b) | (unsigned(color) >> (32 - b)));
-			std::tuple p0{ t[0][0], t[0][1], ((color >> 0) & 0xFF), ((color >> 8) & 0xFF), ((color >> 16) & 0xFF) };
-
-			color = ((color << b) | (unsigned(color) >> (32 - b)));
-			std::tuple p1{ t[1][0], t[1][1], ((color >> 0) & 0xFF), ((color >> 8) & 0xFF), ((color >> 16) & 0xFF) };
-
-			color = ((color << b) | (unsigned(color) >> (32 - b)));
-			std::tuple p2{ t[2][0], t[2][1], ((color >> 0) & 0xFF), ((color >> 8) & 0xFF), ((color >> 16) & 0xFF) };
-
-			drawPolygon(p0, p1, p2, [&](int x, int y, int r, int g, int b) {
-				pixels[y * WIDTH + x] = b + (g << 8) + (r << 16);
+			drawPolygon(t[0], t[1], t[2], [&](int x, int y, int u, int v) {
+				if (y >= 0 && x >= 0 && y < HEIGHT && x < WIDTH)
+					pixels[y * WIDTH + x] = bitmap[(u % txH) * txW + v % txW];
 				});
 		}
 
