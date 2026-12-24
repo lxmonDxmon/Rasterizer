@@ -8,24 +8,27 @@
 #include <numbers>
 #include <cstdint>
 
-void drawPolygon(std::array<int, 5> p0, std::array<int, 5> p1, std::array<int, 5> p2, auto&& plot) {
-	using SlopeData = std::array<Slope, 4>;
+template <typename T>
+void drawPolygon(T p0, T p1, T p2, auto&& plot) requires requires { typename std::tuple_size<T>; } {
+	constexpr size_t SIZE = std::tuple_size_v<T>;
+	using SlopeData = std::array<Slope, SIZE-1>;
 
 	rasterizeTriangle(
 		// the three points of the triangle
 		&p0, &p1, &p2,
 		// getXY
-		[&](const auto& p) { return std::tuple{ p[0], p[1] }; },
+		[&](const auto& p) { return std::tuple{ int(std::get<0>(p)), int(std::get<1>(p)) }; },
 		// makeLine
 		[&](const auto* from, const auto* to, int numSteps) {
 			SlopeData result;
 			// get x coordinates for start and end
-			result[0] = Slope((*from)[0], (*to)[0], numSteps);
+			result[0] = Slope(std::get<0>(*from), std::get<0>(*to), numSteps);
 
 			// get colors
-			for (size_t i = 0; i < 3; i++) {
-				result[i+1] = Slope((*from)[i+2], (*to)[i+2], numSteps);
+			[&]<std::size_t...p>(std::index_sequence<p...>) {
+				((result[p + 1] = Slope(std::get<p + 2>(*from), std::get<p + 2>(*to), numSteps)), ...);
 			}
+			(std::make_index_sequence<SIZE - 2>{});
 
 			return result;
 		},
@@ -33,17 +36,17 @@ void drawPolygon(std::array<int, 5> p0, std::array<int, 5> p1, std::array<int, 5
 		[&](int y, SlopeData& left, SlopeData& right) {
 			int x = left[0].get(), endX = right[0].get();
 
-			Slope colors[3];
+			std::array<Slope, SIZE - 2> colors;
 
-			for (size_t i = 0; i < 3; i++) {
+			for (size_t i = 0; i < SIZE - 2; i++) {
 				// numSteps = number of pixels in this scanline
 				int numSteps = endX - x;
 				colors[i] = Slope(left[i + 1].get(), right[i + 1].get(), numSteps);
 			}
 
 			// draw each pixel
-			for(; x < endX; x++) {
-				plot(x, y, colors[0].get(), colors[1].get(), colors[2].get());
+			for (; x < endX; x++) {
+				std::apply([&](auto...args) {plot(x, y, args.get()...); }, colors);
 
 				// after the pixel is drawn, update the color values
 				for (auto& color : colors)
@@ -87,13 +90,13 @@ int main() {
 
 		for (auto& t : triangles) {
 			color = ((color << b) | (unsigned(color) >> (32 - b)));
-			std::array<int, 5> p0{ t[0][0], t[0][1], ((color >> 0) & 0xFF), ((color >> 8) & 0xFF), ((color >> 16) & 0xFF) };
+			std::tuple p0{ t[0][0], t[0][1], ((color >> 0) & 0xFF), ((color >> 8) & 0xFF), ((color >> 16) & 0xFF) };
 
 			color = ((color << b) | (unsigned(color) >> (32 - b)));
-			std::array<int, 5> p1{ t[1][0], t[1][1], ((color >> 0) & 0xFF), ((color >> 8) & 0xFF), ((color >> 16) & 0xFF) };
+			std::tuple p1{ t[1][0], t[1][1], ((color >> 0) & 0xFF), ((color >> 8) & 0xFF), ((color >> 16) & 0xFF) };
 
 			color = ((color << b) | (unsigned(color) >> (32 - b)));
-			std::array<int, 5> p2{ t[2][0], t[2][1], ((color >> 0) & 0xFF), ((color >> 8) & 0xFF), ((color >> 16) & 0xFF) };
+			std::tuple p2{ t[2][0], t[2][1], ((color >> 0) & 0xFF), ((color >> 8) & 0xFF), ((color >> 16) & 0xFF) };
 
 			drawPolygon(p0, p1, p2, [&](int x, int y, int r, int g, int b) {
 				pixels[y * WIDTH + x] = b + (g << 8) + (r << 16);
