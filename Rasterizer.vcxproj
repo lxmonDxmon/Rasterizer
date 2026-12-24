@@ -19,6 +19,7 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Source\3DMath.h" />
     <ClInclude Include="Source\Mesh.h" />
     <ClInclude Include="Source\Rasterize.h" />
     <ClInclude Include="Source\Slope.h" />

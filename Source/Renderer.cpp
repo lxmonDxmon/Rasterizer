@@ -1,5 +1,6 @@
 #include "Rasterize.h"
 #include "Slope.h"
+#include "3DMath.h"
 
 #include <map>
 #include <array>
