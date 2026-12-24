@@ -8,32 +8,53 @@
 #include <numbers>
 #include <cstdint>
 
-void drawPolygon(std::array<int, 2> p0, std::array<int, 2> p1, std::array<int, 2> p2, auto&& plot) {
-	using SlopeData = Slope;
+void drawPolygon(std::array<int, 5> p0, std::array<int, 5> p1, std::array<int, 5> p2, auto&& plot) {
+	using SlopeData = std::array<Slope, 4>;
 
 	rasterizeTriangle(
 		// the three points of the triangle
 		&p0, &p1, &p2,
 		// getXY
-		[&](const auto& p) { return p; },
+		[&](const auto& p) { return std::tuple{ p[0], p[1] }; },
 		// makeLine
 		[&](const auto* from, const auto* to, int numSteps) {
+			SlopeData result;
 			// get x coordinates for start and end
-			int begin = (*from)[0], end = (*to)[0];
-			// number of steps = number of scanlines
-			return SlopeData{ (*from)[0], (*to)[0], numSteps };
+			result[0] = Slope((*from)[0], (*to)[0], numSteps);
+
+			// get colors
+			for (size_t i = 0; i < 3; i++) {
+				result[i+1] = Slope((*from)[i+2], (*to)[i+2], numSteps);
+			}
+
+			return result;
 		},
 		// drawScanline
 		[&](int y, SlopeData& left, SlopeData& right) {
-			int x = left.get(), endX = right.get();
+			int x = left[0].get(), endX = right[0].get();
+
+			Slope colors[3];
+
+			for (size_t i = 0; i < 3; i++) {
+				// numSteps = number of pixels in this scanline
+				int numSteps = endX - x;
+				colors[i] = Slope(left[i + 1].get(), right[i + 1].get(), numSteps);
+			}
+
 			// draw each pixel
 			for(; x < endX; x++) {
-				plot(x, y);
+				plot(x, y, colors[0].get(), colors[1].get(), colors[2].get());
+
+				// after the pixel is drawn, update the color values
+				for (auto& color : colors)
+					color.advance();
 			}
 
 			// after the line is drawn, update both x coordinates
-			left.advance();
-			right.advance();
+			for (auto& line : left)
+				line.advance();
+			for (auto& line : right)
+				line.advance();
 		});
 }
 
@@ -48,7 +69,7 @@ int main() {
 	SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, WIDTH, HEIGHT);
 
 	// create triangle field across the whole screen
-	std::vector<std::array<std::array<int, 2>, 3>> triangles(CreateTriangleMesh(WIDTH, HEIGHT, 100));
+	std::vector<std::array<std::array<int, 2>, 3>> triangles(CreateTriangleMesh(WIDTH, HEIGHT, 20));
 
 	for (bool interrupted = false; !interrupted; ) {
 		// process events
@@ -62,20 +83,20 @@ int main() {
 
 		// render
 		Uint32 pixels[WIDTH * HEIGHT]{};
-		unsigned int color = 0xFFAA55, blank = 0xFFFFFF, duplicate = 0xFFAA55;
-
-		for (auto& p : pixels) {
-			p = blank;
-		}
+		int color = 0xFFAA55, b = 19;
 
 		for (auto& t : triangles) {
-			color = ((color << 1) | (color >> (32 - 1)));
+			color = ((color << b) | (unsigned(color) >> (32 - b)));
+			std::array<int, 5> p0{ t[0][0], t[0][1], ((color >> 0) & 0xFF), ((color >> 8) & 0xFF), ((color >> 16) & 0xFF) };
 
-			drawPolygon(t[0], t[1], t[2], [&](int x, int y) {
-				if (pixels[y * WIDTH + x] != blank)
-					pixels[y * WIDTH + x] = duplicate;
-				else
-					pixels[y * WIDTH + x] = (color&0xFFFFFF);
+			color = ((color << b) | (unsigned(color) >> (32 - b)));
+			std::array<int, 5> p1{ t[1][0], t[1][1], ((color >> 0) & 0xFF), ((color >> 8) & 0xFF), ((color >> 16) & 0xFF) };
+
+			color = ((color << b) | (unsigned(color) >> (32 - b)));
+			std::array<int, 5> p2{ t[2][0], t[2][1], ((color >> 0) & 0xFF), ((color >> 8) & 0xFF), ((color >> 16) & 0xFF) };
+
+			drawPolygon(p0, p1, p2, [&](int x, int y, int r, int g, int b) {
+				pixels[y * WIDTH + x] = b + (g << 8) + (r << 16);
 				});
 		}
 
