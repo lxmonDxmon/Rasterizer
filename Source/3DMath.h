@@ -43,16 +43,16 @@ auto mult(const T& vec, const U& val, auto&&...more) requires IsTuple<T> {
 }
 
 auto operator+(auto&& a, auto&& b) requires ArithPair<decltype(a), decltype(b)> {
-	return mult<std::plus<void>>, (a, b);
+	return mult<std::plus<void>> (a, b);
 }
 auto operator-(auto&& a, auto&& b) requires ArithPair<decltype(a), decltype(b)> {
-	return mult<std::minus<void>>, (a, b);
+	return mult<std::minus<void>> (a, b);
 }
 auto operator/(auto&& a, auto&& b) requires ArithPair<decltype(a), decltype(b)> {
-	return mult<std::divides<void>>, (a, b);
+	return mult<std::divides<void>> (a, b);
 }
 auto operator*(auto&& a, auto&& b) requires ArithPair<decltype(a), decltype(b)> {
-	return mult<std::multiplies<void>>, (a, b);
+	return mult<std::multiplies<void>> (a, b);
 }
 
 template <typename T, typename U = T>

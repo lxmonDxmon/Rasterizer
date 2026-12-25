@@ -84,99 +84,131 @@ int main() {
 		}
 	}
 
-	// create rectangle made of two triangles
-	std::vector<std::array<std::array<float, 4>, 3>> triangles{
-		{ std::array{ 120.0f, 40.0f, 0.0f, 0.0f },{ 300, 40, 0, txH },{ 300, 200, txW, txH } },
-		{ std::array{ 120.0f, 40.0f, 0.0f, 0.0f },{ 300, 200, txW, txH },{ 120, 200, txW, 0 } }
+	// create box made of 5 rectangles made of two triangles
+	std::vector<float> triangles;
+	auto addCuboid = [&](unsigned mask, std::array<float, 2> x, std::array<float, 2> z, std::array<float, 2> y, std::array<float, 3> c, std::array<float, 3> u, std::array<float, 3> v)
+	{
+			std::array p{ &c[0], &c[0],&c[0],&x[0],&y[0],&z[0],&u[0],&v[0] };
+			// extract bits
+			auto ext = [](auto m, unsigned n, unsigned b = 1) {
+				return (m >> (n * b)) & ~(~0u << b);
+				};
+			for (unsigned m : std::array{ 0x960339,0xA9F339,0x436039,0x4C6F39,0x406C39,0x4F6339 }) { // bottom, top, four sides
+				if (std::uint64_t s = (m >> 23) * 0b11'000'111 * (~0llu / 255); mask & m) {
+					for (unsigned n = 0; n < 6 * 8; ++n) {
+						triangles.push_back(p[n % 8][ext(m, ext(012345444u, n % 8, 3) * 4 - ext(0123341u, n / 8, 3)) << ext(s, n)]);
+					}
+				}
+			}
 	};
+	addCuboid(7 << 20, { -10,10 }, { -10,10 }, { -10,10 }, { 1, 1, 1 }, { 0,1,1 }, { 0,1,1 });
+	// Erase the third wall to make the box open
+	triangles.erase(triangles.begin() + 2 * 6 * 8, triangles.begin() + 3 * 6 * 8);
 
-	int rotating = 0, resizing = 0, mouseX = 0, mouseY = 0; bool drag = false;
-	auto cursor_hand = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_MOVE);
-	auto cursor_normal = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_DEFAULT);
-	auto cursor_move = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_MOVE);
-	SDL_SetCursor(cursor_normal);
+	std::tuple r{ 0.f, 0.f, .2f };             // Rotation momentum vector (nonzero indicates view is still rotating)
+	std::tuple m{ 0.f, 0.f, 0.f };             // Movement momentum vector (nonzero indicates player is still moving)
+	std::tuple l{ 6.9f, 0.146f, -21.f };       // Camera location (X,Y,Z) coordinate
+	float aa = 0.094, ab = -0.11, ac = -0.021, ad = 1;  // View rotation quaternion
+	float tform[12]{};                       // View rotation matrix (calculated from the quaternion)
+	// Generate the perspective projection and unprojection functions
+	auto [PerspectiveProject, PerspectiveUnproject] = [](int W, int H, float fov) {
+		std::tuple center{ W * .5f, H * .5f }, size = center, aspect{ 1.f, W * 1.f / H };
+		auto scale = mult(size, aspect, 1.f / std::tan(fov / 2.f * (std::atan(1.f) / 45.f)));
+		// Converting 3D x,y,z into 2D X & Y follows this formula (rectilinear projection):
+		//    X = xcenter + x * hscale / z
+		//    Y = ycenter + y * vscale / z
+		return std::pair{ [=](const auto& point) { // PerspectiveProject function
+			return mult<std::plus<void>>(mult(scale, point, 1 / std::get<2>(point)), center);
+		},
+		// Doing the same in reverse, getting 3D x,y,z from 2D X & Y,
+		// can be done as follows, but requires that we already know z:
+		//    x = (X - xcenter) * z / hscale
+		//    y = (Y - ycenter) * z / vscale
+		[=](const auto& point, float z) { // PerspectiveUnproject function
+			return std::tuple_cat(mult<std::divides<void>>(mult(mult<std::minus<void>>(point, center), z), scale), std::tuple{ z });
+		} };
+	} (WIDTH, HEIGHT, 120.f /* degrees */);
 
-	for (bool interrupted = false; !interrupted; ) {
-		// process events
-		for (SDL_Event ev; SDL_PollEvent(&ev); ) {
+	for (std::map<int, bool> keys; !keys[SDLK_ESCAPE]; ) {
+		// Process events.
+		SDL_Event ev;
+		while (SDL_PollEvent(&ev))
 			switch (ev.type) {
-			case SDL_EVENT_QUIT:
-				interrupted = true;
+			case SDL_EVENT_QUIT: 
+				keys[SDLK_ESCAPE] = true; 
 				break;
-			case SDL_EVENT_MOUSE_MOTION:
-				mouseX = ev.motion.x;
-				mouseY = ev.motion.y;
+			case SDL_EVENT_KEY_DOWN: 
+				keys[ev.key.key] = true; 
 				break;
-			case SDL_EVENT_MOUSE_BUTTON_DOWN: if (ev.button.button == 1) drag = true; break;
-			case SDL_EVENT_MOUSE_BUTTON_UP:   if (ev.button.button == 1) drag = false; break;
-			case SDL_EVENT_KEY_DOWN:
-			case SDL_EVENT_KEY_UP:
-				if (ev.key.key == SDLK_ESCAPE) interrupted = true;
-				int rotate = (ev.key.key == SDLK_A) ? 1 : (ev.key.key == SDLK_D) ? 2 : 0;
-				int resize = (ev.key.key == SDLK_Q) ? 1 : (ev.key.key == SDLK_E) ? 2 : 0;
-				resize |= (ev.key.key == SDLK_Z) ? 4 : (ev.key.key == SDLK_C) ? 8 : 0;
-				if (ev.type == SDL_EVENT_KEY_DOWN) rotating |= rotate; else rotating &= ~rotate;
-				if (ev.type == SDL_EVENT_KEY_DOWN) resizing |= resize; else resizing &= ~resize;
+			case SDL_EVENT_KEY_UP:   
+				keys[ev.key.key] = false; 
+				break;
 			}
-			if (rotating)
-			{
-				float angle = ((rotating & 2) - 2 * (rotating & 1)) * 0.01;
-				float s = std::sin(angle), c = std::cos(angle);
-				for (auto& t : triangles)
-					for (auto& p : t)
-					{
-						float x = (p[0] - WIDTH / 2) * c - (p[1] - HEIGHT / 2) * s;
-						float y = (p[0] - WIDTH / 2) * s + (p[1] - HEIGHT / 2) * c;
-						p[0] = x + WIDTH / 2;
-						p[1] = y + HEIGHT / 2;
-					}
-			}
-			if (resizing)
-			{
-				float yfactor = std::pow(1.04f, ((resizing & 2) - 2 * (resizing & 1)) / 2.f);
-				float xfactor = std::pow(1.04f, ((resizing & 8) - 2 * (resizing & 4)) / 8.f);
-				for (auto& t : triangles)
-					for (auto& p : t)
-					{
-						p[0] = (p[0] - WIDTH / 2) * xfactor + WIDTH / 2;
-						p[1] = (p[1] - HEIGHT / 2) * yfactor + HEIGHT / 2;
-					}
-			}
-			// Works perfectly as long as it stays as a parallelogram!
-
-			// Check what's under mouse cursor
-			if (1)
-			{
-				int width, height;
-				SDL_GetWindowSize(window, &width, &height);
-				int mx = mouseX * WIDTH / width, my = mouseY * HEIGHT / height;
-
-				bool draggable = false;
-				for (auto& t : triangles)
-					for (auto& p : t)
-					{
-						auto& x = p[0], & y = p[1];
-						if ((x - mx) * (x - mx) + (y - my) * (y - my) < 26 * 26)
-						{
-							draggable = true;
-							if (drag) { x = mx; y = my; }
-						}
-					}
-				SDL_SetCursor(draggable ? (drag ? cursor_move : cursor_hand) : cursor_normal);
-			}
+		// Mouse input is not handled for now.
+		bool up = keys[SDLK_UP] || keys[SDLK_KP_8];
+		bool down = keys[SDLK_DOWN] || keys[SDLK_KP_2], alt = keys[SDLK_LALT] || keys[SDLK_RALT];
+		bool left = keys[SDLK_LEFT] || keys[SDLK_KP_4], rleft = keys[SDLK_A] || keys[SDLK_KP_7];
+		bool right = keys[SDLK_RIGHT] || keys[SDLK_KP_6], rright = keys[SDLK_D] || keys[SDLK_KP_9];
+		bool fwd = keys[SDLK_W], sup = keys[SDLK_KP_MINUS], sleft = keys[SDLK_KP_1];
+		bool back = keys[SDLK_S], sdown = keys[SDLK_KP_PLUS], sright = keys[SDLK_KP_3];
+		// Change the rotation momentum vector (r) with hysteresis: newvalue = oldvalue*(1-eagerness) + input*eagerness
+		r = mult<std::plus<void>>(mult(r, .9f), mult({ 0.f + (up - down) * !alt,
+												   0.f + (right - left) * !alt,
+												   0.f + (rright - rleft) }, .1f));
+		if (float rlen = length(r); rlen > 1e-3f) { // Still rotating?
+			// Create rotation change quaternion (q) relative to the direction that the camera looks
+			// by multiplying the rotation momentum vector (r) with the current rotation matrix.
+			float theta = rlen * .03f, c = std::cos(theta * .5f), s = std::sin(theta * .5f) / rlen;
+			std::tuple q{ c,
+						  s * dot(r,{ tform[0],tform[4],tform[8] }),
+						  s * dot(r,{ tform[1],tform[5],tform[9] }),
+						  s * dot(r,{ tform[2],tform[6],tform[10] }) };
+			// Update the rotation quaternion (a) by multiplying it by the rotation change quaternion (q):
+			std::tie(aa, ab, ac, ad) = normalized(std::tuple{ dot(q,{ aa,-ab,-ac,-ad }),
+														   dot(q,{ ab, aa,-ad, ac }),
+														   dot(q,{ ac, ad, aa,-ab }),
+														   dot(q,{ ad,-ac, ab, aa }) });
+			// Convert the rotation quaternion (a) into rotation matrix using formula from Wikipedia:
+			//auto a = Mul(std::array{aa,aa,aa,ab,ab,ab,ac,ac,ad}, {ab,ac,ad,ab,ac,ad,ac,ac,ad});
+			//auto b = Mul({a[0],a[1],a[2]},-1);
+			//std::array slices[]{-aa*ab,-aa*ac,-aa*ad, aa*ab, aa*ac, aa*ad, ab*ab, ab*ac, ab*ad, ac*ac, ac*ac, ad*ad };
+			//                    0      1      2       3      4      5      6      7      8      9      10     11
+			tform[0] = 1 - 2 * (ac * ac + ad * ad); tform[4] = 2 * (ab * ac + aa * ad); tform[8] = 2 * (ab * ad - aa * ac);
+			tform[1] = 2 * (ab * ac - aa * ad); tform[5] = 1 - 2 * (ab * ab + ad * ad); tform[9] = 2 * (ac * ad + aa * ab);
+			tform[2] = 2 * (ab * ad + aa * ac); tform[6] = 2 * (ac * ad - aa * ab); tform[10] = 1 - 2 * (ab * ab + ac * ac);
 		}
+		// Camera movement vector
+		std::array M{ 0.f + ((sleft || (alt && left)) - (sright || (alt && right))),
+					  0.f + ((sdown || (alt && down)) - (sup || (alt && up))),
+					  0.f + (fwd - back) };
+		float mlen = 2 * length(M); if (mlen < 1e-3f) mlen = 1;
+		// Multiply with rotation matrix (tform) and apply with hysteresis to movement momentum vector (m).
+		m = mult<std::plus<void>>(mult(m, .9f), mult({ dot(M,{ tform[0],tform[4],tform[8] }),
+												   dot(M,{ tform[1],tform[5],tform[9] }),
+												   dot(M,{ tform[2],tform[6],tform[10] }) }, .1f / mlen));
+		// Add the movement momentum vector (m) to the camera position (l), thereby moving the camera
+		l = mult<std::plus<void>>(l, m);
 
-		// render
-		Uint32 pixels[WIDTH * HEIGHT]{};
-		int color = 0xFFAA55, b = 19;
-
-		for (auto& t : triangles) {
-			drawPolygon(t[0], t[1], t[2], [&](int x, int y, int u, int v) {
-				if (y >= 0 && x >= 0 && y < HEIGHT && x < WIDTH)
-					pixels[y * WIDTH + x] = bitmap[(u % txH) * txW + v % txW];
+		// Render graphics
+		Uint32 pixels[WIDTH * HEIGHT] = {};
+		for (unsigned p = 0; p < triangles.size(); p += 24) {
+			// Translate, rotate, and perspective project the triangles
+			auto f = [&](unsigned p) {
+					auto xyz = mult<std::minus<void>>({ triangles[p + 3],triangles[p + 4],triangles[p + 5] }, l);
+					std::array r{ -dot(xyz,{ tform[0],tform[1],tform[2] }),
+								  dot(xyz,{ tform[4],tform[5],tform[6] }),
+								  dot(xyz,{ tform[8],tform[9],tform[10] }) };
+					auto [vx, vy] = PerspectiveProject(r);
+					return std::tuple{ vx,vy, r[2], triangles[p + 6] * txW, triangles[p + 7] * txH };
+				};
+			drawPolygon(
+				f(p + 0), f(p + 8), f(p + 16),
+				[&](int x, int y, float, int u, int v) {
+					if (y >= 0 && x >= 0 && y < HEIGHT && x < WIDTH) {
+						pixels[y * WIDTH + x] = bitmap[(u % txW) * txW + v % txH];
+					}
 				});
 		}
-
 		SDL_UpdateTexture(texture, nullptr, pixels, 4 * WIDTH);
 		SDL_RenderTexture(renderer, texture, nullptr, nullptr);
 		SDL_RenderPresent(renderer);
